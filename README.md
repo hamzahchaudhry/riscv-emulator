@@ -36,8 +36,9 @@ ctest --test-dir build --output-on-failure
 ```
 
 The assembly tests come from
-[`riscv-tests`](https://github.com/riscv-software-src/riscv-tests). I adapted
-the test environment and linker script to build RV32I flat binaries, report
-results through `ECALL` and `gp`, and run every test through CTest.
+[`riscv-tests`](https://github.com/riscv-software-src/riscv-tests). CMake
+compiles each test for RV32I, converts the resulting ELF file to a flat binary,
+and registers it with CTest. The emulator handles the test environment's
+`ECALL` and `gp` pass/fail convention.
 
 The emulator currently passes all 37 included RV32I instruction tests.
