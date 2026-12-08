@@ -33,7 +33,17 @@ Debugger::ExitReason Debugger::Run() {
     std::string command;
     input >> command;
 
-    if (command.empty()) continue;
+    if (command.empty() || command == "h" || command == "help") {
+      std::println("usage: b[reak] <hex address>");
+      std::println("       s[tep]               ");
+      std::println("       c[ontinue]           ");
+      std::println("       regs                 ");
+      std::println("       pc                   ");
+      std::println("       r[estart]            ");
+      std::println("       q[uit]               ");
+      std::println();
+      continue;
+    }
 
     if (command == "b" || command == "break") {
       std::string address_argument;
