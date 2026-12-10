@@ -1,6 +1,7 @@
 #include "debugger.h"
 
 #include <charconv>
+#include <cstdint>
 #include <iostream>
 #include <print>
 #include <sstream>
@@ -42,6 +43,18 @@ Debugger::ExitReason Debugger::Run() {
       std::println("       r[estart]            ");
       std::println("       q[uit]               ");
       std::println();
+      continue;
+    }
+
+    if (command == "breaks") {
+      if (breakpoints_.empty()) {
+        std::println("no breakpoints set.");
+      }
+
+      for (const u32 breakpoint : breakpoints_) {
+        std::println("{:#010x}", breakpoint);
+      }
+
       continue;
     }
 
