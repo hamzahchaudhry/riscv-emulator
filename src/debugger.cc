@@ -85,16 +85,19 @@ Debugger::ExitReason Debugger::Run() {
     } else if (command == "pc") {
       std::println("pc: {:#010x}", hart_.pc());
       previous_command = "pc";
-    } else if (command == "q" || command == "quit")
+    } else if (command == "q" || command == "quit") {
       return ExitReason::kQuit;
-    else
+    } else {
       std::println("huh?");
+    }
 
     std::println();
   }
 }
 
 std::expected<void, Hart::Trap> Debugger::Step() {
+  breakpoint_stop_.reset();
+
   const u32 old_pc = hart_.pc();
   const RegisterFile before = hart_.registers();
   const auto result = hart_.Step(memory_);
@@ -121,18 +124,23 @@ std::expected<void, Hart::Trap> Debugger::Step() {
 }
 
 void Debugger::Continue() {
-  while (true) {
-    const u32 old_pc = hart_.pc();
-    const auto result = hart_.Step(memory_);
+  bool skip_breakpoint = breakpoint_stop_ == hart_.pc();
+  breakpoint_stop_.reset();
 
-    if (!result) {
-      PrintInstruction(old_pc, "trapped");
+  while (true) {
+    const u32 pc = hart_.pc();
+
+    if (!skip_breakpoint && breakpoints_.contains(pc)) {
+      breakpoint_stop_ = pc;
+      std::println("breakpoint hit at {:#010x}", pc);
+      PrintCurrentInstruction();
       return;
     }
 
-    if (breakpoints_.contains(hart_.pc())) {
-      std::println("breakpoint hit at {:#010x}", hart_.pc());
-      PrintCurrentInstruction();
+    skip_breakpoint = false;
+
+    if (!hart_.Step(memory_)) {
+      PrintInstruction(pc, "trapped");
       return;
     }
   }
