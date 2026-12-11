@@ -1,6 +1,7 @@
 #include "debugger.h"
 
 #include <array>
+#include <charconv>
 #include <iostream>
 #include <memory>
 #include <print>
@@ -108,7 +109,6 @@ Debugger::ExitReason Debugger::Run() {
           std::println("{:#010x}", breakpoint);
         }
 
-        continue;
         break;
 
       case Command::kRegs:
@@ -118,7 +118,6 @@ Debugger::ExitReason Debugger::Run() {
 
       case Command::kRestart:
         return ExitReason::kRestart;
-        break;
 
       case Command::kPc:
         std::println("pc: {:#010x}", hart_.pc());
@@ -128,7 +127,10 @@ Debugger::ExitReason Debugger::Run() {
       case Command::kQuit:
         return ExitReason::kQuit;
 
-      default:
+      case Command::kUnknown:
+        std::println("unknown command: {}", command);
+        break;
+
       case Command::kHelp:
         for (const auto& spec : kCommands) {
           std::println("{}", spec.usage);
