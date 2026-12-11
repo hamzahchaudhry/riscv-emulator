@@ -1,8 +1,8 @@
 #include "debugger.h"
 
-#include <charconv>
-#include <cstdint>
+#include <array>
 #include <iostream>
+#include <memory>
 #include <print>
 #include <sstream>
 #include <string>
@@ -13,6 +13,45 @@
 #include "register_file.h"
 
 namespace rv32i_emu {
+
+namespace {
+
+enum class Command : u8 { kHelp, kBreak, kBreaks, kStep, kContinue, kRegs, kPc, kRestart, kQuit, kUnknown };
+
+struct CommandSpec {
+  Command command;
+  std::string_view name;
+  std::string_view alias;
+  std::string_view usage;
+};
+
+constexpr std::array kCommands{
+    CommandSpec{.command = Command::kHelp, .name = "help", .alias = "h", .usage = "h[elp]"},
+    CommandSpec{.command = Command::kBreak, .name = "break", .alias = "b", .usage = "b[reak] <hex address>"},
+    CommandSpec{.command = Command::kBreaks, .name = "breaks", .alias = "", .usage = "breaks"},
+    CommandSpec{.command = Command::kStep, .name = "step", .alias = "s", .usage = "s[tep]"},
+    CommandSpec{.command = Command::kContinue, .name = "continue", .alias = "c", .usage = "c[ontinue]"},
+    CommandSpec{.command = Command::kRegs, .name = "regs", .alias = "", .usage = "regs"},
+    CommandSpec{.command = Command::kPc, .name = "pc", .alias = "", .usage = "pc"},
+    CommandSpec{.command = Command::kRestart, .name = "restart", .alias = "r", .usage = "r[estart]"},
+    CommandSpec{.command = Command::kQuit, .name = "quit", .alias = "q", .usage = "q[uit]"},
+};
+
+Command FindCommand(std::string_view s) {
+  if (s.empty()) {
+    return Command::kHelp;
+  }
+
+  for (const auto& spec : kCommands) {
+    if (s == spec.name || s == spec.alias) {
+      return spec.command;
+    }
+  }
+
+  return Command::kUnknown;
+}
+
+}  // namespace
 
 Debugger::ExitReason Debugger::Run() {
   std::string previous_command;
@@ -34,64 +73,68 @@ Debugger::ExitReason Debugger::Run() {
     std::string command;
     input >> command;
 
-    if (command.empty() || command == "h" || command == "help") {
-      std::println("usage: b[reak] <hex address>");
-      std::println("       s[tep]               ");
-      std::println("       c[ontinue]           ");
-      std::println("       regs                 ");
-      std::println("       pc                   ");
-      std::println("       r[estart]            ");
-      std::println("       q[uit]               ");
-      std::println();
-      continue;
-    }
+    switch (FindCommand(command)) {
+      case Command::kStep:
+        previous_command = Step() ? "s" : "";
+        break;
 
-    if (command == "breaks") {
-      if (breakpoints_.empty()) {
-        std::println("no breakpoints set.");
+      case Command::kContinue:
+        Continue();
+        previous_command.clear();
+        break;
+
+      case Command::kBreak: {
+        std::string address_argument;
+        std::string extra_argument;
+
+        if (!(input >> address_argument) || input >> extra_argument) {
+          std::println("usage: b[reak] <hex address>");
+          continue;
+        }
+
+        AddBreakpoint(address_argument);
+        previous_command.clear();
+        break;
       }
 
-      for (const u32 breakpoint : breakpoints_) {
-        std::println("{:#010x}", breakpoint);
-      }
+      case Command::kBreaks:
+        previous_command.clear();
 
-      continue;
-    }
+        if (breakpoints_.empty()) {
+          std::println("no breakpoints set.");
+        }
 
-    if (command == "b" || command == "break") {
-      std::string address_argument;
-      std::string extra_argument;
+        for (const u32 breakpoint : breakpoints_) {
+          std::println("{:#010x}", breakpoint);
+        }
 
-      if (!(input >> address_argument) || input >> extra_argument) {
-        std::println("usage: b[reak] <hex address>");
         continue;
-      }
+        break;
 
-      AddBreakpoint(address_argument);
-      previous_command.clear();
-      continue;
+      case Command::kRegs:
+        PrintRegisters();
+        previous_command = "regs";
+        break;
+
+      case Command::kRestart:
+        return ExitReason::kRestart;
+        break;
+
+      case Command::kPc:
+        std::println("pc: {:#010x}", hart_.pc());
+        previous_command = "pc";
+        break;
+
+      case Command::kQuit:
+        return ExitReason::kQuit;
+
+      default:
+      case Command::kHelp:
+        for (const auto& spec : kCommands) {
+          std::println("{}", spec.usage);
+        }
+        break;
     }
-
-    if (command == "s" || command == "step") {
-      previous_command = Step() ? "s" : "";
-    } else if (command == "c" || command == "continue") {
-      Continue();
-      previous_command.clear();
-    } else if (command == "regs") {
-      PrintRegisters();
-      previous_command = "regs";
-    } else if (command == "r" || command == "restart") {
-      return ExitReason::kRestart;
-    } else if (command == "pc") {
-      std::println("pc: {:#010x}", hart_.pc());
-      previous_command = "pc";
-    } else if (command == "q" || command == "quit") {
-      return ExitReason::kQuit;
-    } else {
-      std::println("huh?");
-    }
-
-    std::println();
   }
 }
 
@@ -153,10 +196,10 @@ void Debugger::AddBreakpoint(std::string_view address_argument) {
   }
 
   u32 address = 0;
-  const auto [end, error] =
-      std::from_chars(address_text.data(), address_text.data() + address_text.size(), address, 16);
+  const char* last = std::to_address(address_text.end());
+  const auto [end, error] = std::from_chars(std::to_address(address_text.begin()), last, address, 16);
 
-  if (error != std::errc{} || end != address_text.data() + address_text.size()) {
+  if (error != std::errc{} || end != last) {
     std::println("invalid address: {}", address_argument);
     return;
   }
@@ -173,16 +216,13 @@ void Debugger::AddBreakpoint(std::string_view address_argument) {
     std::println("breakpoint already exists at {:#010x}", address);
 }
 
-bool Debugger::IsValidAddress(u32 address) const {
-  return address % 4 == 0 && memory_.ReadWord(address).has_value();
-}
+bool Debugger::IsValidAddress(u32 address) const { return address % 4 == 0 && memory_.ReadWord(address).has_value(); }
 
 void Debugger::PrintRegisters() const {
   for (u8 row = 0; row < 8; ++row) {
     for (u8 column = 0; column < 4; ++column) {
       const u8 index = static_cast<u8>(row + (column * 8));
-      std::print("x{:<2}: {:#010x}{}", index, hart_.registers().ReadRegister(index),
-                 column == 3 ? "\n" : "  ");
+      std::print("x{:<2}: {:#010x}{}", index, hart_.registers().ReadRegister(index), column == 3 ? "\n" : "  ");
     }
   }
 }
